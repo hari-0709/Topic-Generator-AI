@@ -1,274 +1,126 @@
+// TOPICGENERATOR AI
 
-/* ==============================
-   TOPICGENERATOR AI
-   MAIN JAVASCRIPT
-============================== */
+const $ = (id) => document.getElementById(id);
 
-// Get HTML elements
-
-const topicForm = document.getElementById("topicForm");
-
-const keywordInput = document.getElementById("keyword");
-const categoryInput = document.getElementById("category");
-const toneInput = document.getElementById("tone");
-const countInput = document.getElementById("count");
-
-const generateBtn = document.getElementById("generateBtn");
-const regenerateBtn = document.getElementById("regenerateBtn");
-const downloadBtn = document.getElementById("downloadBtn");
-
-const loadingBox = document.getElementById("loadingBox");
-const errorBox = document.getElementById("errorBox");
-
-const resultsSection = document.getElementById("resultsSection");
-const topicsContainer = document.getElementById("topicsContainer");
-
-const favoritesContainer = document.getElementById(
-    "favoritesContainer"
-);
-
-const historyContainer = document.getElementById(
-    "historyContainer"
-);
-
-const favoriteCount = document.getElementById(
-    "favoriteCount"
-);
-
-const resultInfo = document.getElementById("resultInfo");
-const toast = document.getElementById("toast");
-
-
-// Application data
-
+let token = "";
 let currentTopics = [];
+let favorites = [];
+let history = [];
 let currentSettings = null;
-let isGenerating = false;
-
-let favorites = readStorage("topicFavorites");
-let history = readStorage("topicHistory");
-
-let toastTimer = null;
-
-
-// Read local storage safely
-
-function readStorage(key) {
-
-    try {
-
-        const value = JSON.parse(
-            localStorage.getItem(key) || "[]"
-        );
-
-        return Array.isArray(value) ? value : [];
-
-    } catch (error) {
-
-        console.error("Storage error:", error);
-        return [];
-
-    }
-
-}
-
-
-// Save data to local storage
-
-function saveStorage(key, value) {
-
-    try {
-
-        localStorage.setItem(
-            key,
-            JSON.stringify(value)
-        );
-
-    } catch (error) {
-
-        console.error("Unable to save data:", error);
-        showToast("Unable to save data in this browser.");
-
-    }
-
-}
+let toastTimer;
 
 
 // Display notification
 
 function showToast(message) {
 
-    toast.textContent = message;
-    toast.classList.add("show");
+    $("toast").textContent = message;
+
+    $("toast").classList.add("show");
 
     clearTimeout(toastTimer);
 
     toastTimer = setTimeout(() => {
 
-        toast.classList.remove("show");
+        $("toast").classList.remove("show");
 
     }, 3000);
 
 }
 
 
-// Show error message
+// Display error
 
 function showError(message) {
 
-    errorBox.textContent = message;
-    errorBox.classList.remove("hidden");
+    $("errorBox").textContent = message;
+
+    $("errorBox").classList.remove("hidden");
 
 }
 
 
-// Hide error message
+// Hide error
 
 function hideError() {
 
-    errorBox.textContent = "";
-    errorBox.classList.add("hidden");
+    $("errorBox").classList.add("hidden");
 
 }
 
 
-// Get user settings
+// Escape HTML
 
-function getSettings() {
+function escapeHTML(value) {
 
-    return {
-        keyword: keywordInput.value.trim(),
-        category: categoryInput.value,
-        tone: toneInput.value,
-        count: Number(countInput.value)
-    };
+    return String(value ?? "").replace(
+        /[&<>"']/g,
+        (character) => ({
 
-}
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
 
-
-// Create a unique ID
-
-function createId() {
-
-    if (
-        window.crypto &&
-        typeof window.crypto.randomUUID === "function"
-    ) {
-
-        return window.crypto.randomUUID();
-
-    }
-
-    return (
-        Date.now().toString() +
-        Math.random().toString(36).slice(2)
+        })[character]
     );
 
 }
 
 
-// Validate topic data
+// API connection
 
-function normalizeTopics(topics) {
+async function api(url, method = "GET", body = null) {
 
-    if (!Array.isArray(topics)) {
-        throw new Error("Invalid response from AI server.");
+    const options = {
+
+        method: method,
+
+        headers: {
+
+            "Content-Type": "application/json",
+
+            "Authorization": `Bearer ${token}`
+
+        }
+
+    };
+
+    if (body !== null) {
+
+        options.body = JSON.stringify(body);
+
     }
 
-    const validTopics = topics
-        .filter((topic) => {
+    const response = await fetch(url, options);
 
-            return (
-                topic &&
-                typeof topic.title === "string" &&
-                topic.title.trim() !== ""
-            );
+    const data = await response.json();
 
-        })
-        .map((topic) => {
+    if (!response.ok) {
 
-            return {
-                id: createId(),
-                title: topic.title.trim(),
-                description: String(
-                    topic.description || ""
-                ).trim(),
-                keywords: Array.isArray(topic.keywords)
-                    ? topic.keywords.map(String)
-                    : []
-            };
+        throw new Error(
+            data.error || "Request failed."
+        );
 
-        });
-
-    if (validTopics.length === 0) {
-        throw new Error("No valid topics were generated.");
     }
 
-    return validTopics;
+    return data;
 
 }
 
 
-// Update loading state
+// Automatic guest connection
 
-function setLoading(loading) {
-
-    isGenerating = loading;
-
-    generateBtn.disabled = loading;
-    regenerateBtn.disabled = loading;
-
-    keywordInput.disabled = loading;
-    categoryInput.disabled = loading;
-    toneInput.disabled = loading;
-    countInput.disabled = loading;
-
-    if (loading) {
-
-        loadingBox.classList.remove("hidden");
-
-        generateBtn.textContent = "Generating...";
-        regenerateBtn.textContent = "Regenerating...";
-
-    } else {
-
-        loadingBox.classList.add("hidden");
-
-        generateBtn.textContent = "✨ Generate Topics";
-        regenerateBtn.textContent = "↻ Regenerate Topics";
-
-    }
-
-}
-
-
-// Generate topics using Gemini API
-
-async function generateTopics(regenerate = false) {
-
-    if (isGenerating) {
-        return;
-    }
-
-    const settings = regenerate && currentSettings
-        ? { ...currentSettings }
-        : getSettings();
-
-    if (!settings.keyword) {
-
-        showError("Please enter a blog keyword.");
-        keywordInput.focus();
-        return;
-
-    }
-
-    hideError();
-
-    setLoading(true);
+async function connectGuest() {
 
     try {
 
-        const response = await fetch("/api/generate", {
+        const refreshToken = sessionStorage.getItem(
+            "topicGuestRefresh"
+        );
+
+        const response = await fetch("/api/guest", {
 
             method: "POST",
 
@@ -276,7 +128,11 @@ async function generateTopics(regenerate = false) {
                 "Content-Type": "application/json"
             },
 
-            body: JSON.stringify(settings)
+            body: JSON.stringify({
+
+                refresh_token: refreshToken
+
+            })
 
         });
 
@@ -285,157 +141,261 @@ async function generateTopics(regenerate = false) {
         if (!response.ok) {
 
             throw new Error(
-                data.error || "Unable to generate topics."
+                data.error || "Connection failed."
             );
 
         }
 
-        const newTopics = normalizeTopics(data.topics);
+        token = data.token;
 
-        currentTopics = newTopics;
-        currentSettings = settings;
-
-        displayTopics(currentTopics);
-
-        saveGenerationHistory(
-            settings,
-            currentTopics
+        sessionStorage.setItem(
+            "topicGuestRefresh",
+            data.refresh_token
         );
 
-        regenerateBtn.classList.remove("hidden");
+        await refreshCloud();
 
-        resultInfo.textContent =
-            `${currentTopics.length} blog ideas generated for "${settings.keyword}".`;
+        $("connectionStatus").textContent =
+            "Supabase Connected";
 
-        resultsSection.classList.remove("hidden");
+        $("generateBtn").disabled = false;
 
-        showToast(
-            regenerate
-                ? "New topics generated successfully!"
-                : "Blog topics generated successfully!"
-        );
+        showToast("Database connected successfully!");
 
     } catch (error) {
 
-        console.error("Generation error:", error);
+        $("connectionStatus").textContent =
+            "Connection Failed";
 
         showError(error.message);
-
-    } finally {
-
-        setLoading(false);
 
     }
 
 }
 
 
-// Escape HTML to prevent unsafe content
+// Retrieve database records
 
-function escapeHTML(value) {
+async function refreshCloud() {
 
-    return String(value).replace(
-        /[&<>"']/g,
-        (character) => {
+    const favoriteData = await api("/api/favorites");
 
-            const replacements = {
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;"
-            };
+    const historyData = await api("/api/history");
 
-            return replacements[character];
+    favorites = favoriteData.topics || [];
 
-        }
+    history = historyData.topics || [];
+
+    $("favoriteCount").textContent = favorites.length;
+
+    displayFavorites();
+
+    displayHistory();
+
+}
+
+
+// Get form settings
+
+function getSettings() {
+
+    return {
+
+        keyword: $("keyword").value.trim(),
+
+        category: $("category").value,
+
+        tone: $("tone").value,
+
+        count: Number($("count").value)
+
+    };
+
+}
+
+
+// Generate topics
+
+async function generateTopics(regenerate = false) {
+
+    if (!token) {
+
+        showError("Database is not connected.");
+
+        return;
+
+    }
+
+    const settings = regenerate && currentSettings
+        ? currentSettings
+        : getSettings();
+
+    if (!settings.keyword) {
+
+        showError("Please enter a keyword.");
+
+        return;
+
+    }
+
+    hideError();
+
+    $("loadingBox").classList.remove("hidden");
+
+    $("generateBtn").disabled = true;
+
+    $("regenerateBtn").disabled = true;
+
+    try {
+
+        const data = await api(
+
+            "/api/generate",
+
+            "POST",
+
+            settings
+
+        );
+
+        currentTopics = data.topics;
+
+        currentSettings = settings;
+
+        displayTopics();
+
+        $("resultsSection").classList.remove("hidden");
+
+        $("regenerateBtn").classList.remove("hidden");
+
+        $("resultInfo").textContent =
+
+            `${currentTopics.length} topics generated for ${settings.keyword}`;
+
+        await refreshCloud();
+
+        showToast("Topics generated and saved!");
+
+    } catch (error) {
+
+        showError(error.message);
+
+    } finally {
+
+        $("loadingBox").classList.add("hidden");
+
+        $("generateBtn").disabled = false;
+
+        $("regenerateBtn").disabled = false;
+
+    }
+
+}
+
+
+// Check favorite status
+
+function isFavorite(topic) {
+
+    return favorites.some(
+
+        (item) => item.id === topic.id
+
     );
 
 }
 
 
-// Check whether a topic is saved
-
-function isFavorite(topic) {
-
-    return favorites.some((favorite) => {
-
-        return favorite.title === topic.title;
-
-    });
-
-}
-
-
-// Create HTML for topic card
+// Create topic card
 
 function createTopicCard(topic, index) {
 
     const saved = isFavorite(topic);
 
-    const keywordsHTML = topic.keywords
-        .map((keyword) => {
+    const keywords = (topic.keywords || [])
 
-            return `
-                <span class="keyword-tag">
-                    ${escapeHTML(keyword)}
-                </span>
-            `;
+        .map((keyword) => `
 
-        })
-        .join("");
+            <span class="keyword-tag">
+
+                ${escapeHTML(keyword)}
+
+            </span>
+
+        `).join("");
 
     return `
+
         <article class="topic-card">
 
             <div class="topic-top">
 
                 <span class="topic-number">
-                    IDEA ${String(index + 1).padStart(2, "0")}
+
+                    IDEA ${index + 1}
+
                 </span>
 
                 <button
+
                     class="favorite-btn ${saved ? "saved" : ""}"
+
                     data-action="favorite"
+
                     data-id="${escapeHTML(topic.id)}"
-                    type="button"
-                    aria-label="${saved ? "Remove favorite" : "Save favorite"}"
-                >
+
+                    type="button">
+
                     ${saved ? "♥" : "♡"}
+
                 </button>
 
             </div>
 
             <h3>
+
                 ${escapeHTML(topic.title)}
+
             </h3>
 
             <p class="topic-description">
+
                 ${escapeHTML(topic.description)}
+
             </p>
 
             <p class="keywords-label">
+
                 SEO Keywords
+
             </p>
 
             <div class="keyword-list">
-                ${keywordsHTML}
+
+                ${keywords}
+
             </div>
 
             <div class="topic-actions">
 
                 <button
+
                     class="btn btn-outline small-btn"
+
                     data-action="copy"
+
                     data-id="${escapeHTML(topic.id)}"
-                    type="button"
-                >
+
+                    type="button">
+
                     Copy Topic
+
                 </button>
 
             </div>
 
         </article>
+
     `;
 
 }
@@ -443,67 +403,125 @@ function createTopicCard(topic, index) {
 
 // Display generated topics
 
-function displayTopics(topics) {
+function displayTopics() {
 
-    topicsContainer.innerHTML = topics
-        .map((topic, index) => {
+    $("topicsContainer").innerHTML = currentTopics
 
-            return createTopicCard(topic, index);
+        .map(createTopicCard)
 
-        })
         .join("");
 
 }
 
 
-// Get a topic by ID
+// Display favorites
 
-function findTopic(id) {
+function displayFavorites() {
 
-    const allTopics = [
-        ...currentTopics,
-        ...favorites
-    ];
+    if (favorites.length === 0) {
 
-    for (const entry of history) {
+        $("favoritesContainer").innerHTML = `
 
-        if (Array.isArray(entry.topics)) {
-            allTopics.push(...entry.topics);
-        }
+            <div class="empty-state">
+
+                <h3>No saved ideas yet</h3>
+
+                <p>Save your favorite blog topics.</p>
+
+            </div>
+
+        `;
+
+        return;
 
     }
 
-    return allTopics.find((topic) => {
+    $("favoritesContainer").innerHTML = favorites
 
-        return topic.id === id;
+        .map(createTopicCard)
 
-    });
+        .join("");
 
 }
 
 
-// Copy topic to clipboard
+// Find topic
+
+function findTopic(id) {
+
+    return [
+
+        ...currentTopics,
+
+        ...favorites,
+
+        ...history
+
+    ].find((topic) => topic.id === id);
+
+}
+
+
+// Toggle favorite
+
+async function toggleFavorite(topic) {
+
+    try {
+
+        const status = !isFavorite(topic);
+
+        await api("/api/favorite", "POST", {
+
+            id: topic.id,
+
+            status: status
+
+        });
+
+        await refreshCloud();
+
+        displayTopics();
+
+        showToast(
+
+            status
+                ? "Added to favorites!"
+                : "Removed from favorites!"
+
+        );
+
+    } catch (error) {
+
+        showToast(error.message);
+
+    }
+
+}
+
+
+// Copy topic
 
 async function copyTopic(topic) {
 
     const content = [
+
         topic.title,
-        "",
+
         topic.description,
-        "",
-        "SEO Keywords:",
-        topic.keywords.join(", ")
-    ].join("\n");
+
+        "SEO Keywords: " +
+
+        (topic.keywords || []).join(", ")
+
+    ].join("\n\n");
 
     try {
 
         await navigator.clipboard.writeText(content);
 
-        showToast("Topic copied to clipboard!");
+        showToast("Topic copied!");
 
     } catch (error) {
-
-        console.error("Clipboard error:", error);
 
         showToast("Unable to copy topic.");
 
@@ -512,324 +530,265 @@ async function copyTopic(topic) {
 }
 
 
-// Save or remove favorite topic
+// Group history by generation
 
-function toggleFavorite(topic) {
+function groupHistory() {
 
-    const existingIndex = favorites.findIndex(
-        (favorite) => favorite.title === topic.title
-    );
+    const groups = {};
 
-    if (existingIndex >= 0) {
+    history.forEach((topic) => {
 
-        favorites.splice(existingIndex, 1);
+        const id = topic.generation_id || topic.id;
 
-        showToast("Removed from saved ideas.");
+        if (!groups[id]) {
 
-    } else {
+            groups[id] = {
 
-        favorites.unshift({ ...topic });
+                id: id,
 
-        showToast("Added to saved ideas!");
+                keyword: topic.keyword,
 
-    }
+                category: topic.category,
 
-    saveStorage("topicFavorites", favorites);
+                tone: topic.tone,
 
-    updateFavoriteCount();
+                date: topic.created_at,
 
-    displayTopics(currentTopics);
+                topics: []
 
-    displayFavorites();
+            };
 
-}
+        }
 
+        groups[id].topics.push(topic);
 
-// Update favorite counter
+    });
 
-function updateFavoriteCount() {
-
-    favoriteCount.textContent = favorites.length;
+    return Object.values(groups);
 
 }
 
 
-// Display saved favorites
-
-function displayFavorites() {
-
-    if (favorites.length === 0) {
-
-        favoritesContainer.innerHTML = `
-            <div class="empty-state">
-
-                <div class="empty-state-icon">♡</div>
-
-                <h3>No saved ideas yet</h3>
-
-                <p>
-                    Generate blog topics and save your favorites.
-                </p>
-
-            </div>
-        `;
-
-        return;
-
-    }
-
-    favoritesContainer.innerHTML = favorites
-        .map((topic, index) => {
-
-            return createTopicCard(topic, index);
-
-        })
-        .join("");
-
-}
-
-
-// Save generation history
-
-function saveGenerationHistory(settings, topics) {
-
-    const historyEntry = {
-        id: createId(),
-        keyword: settings.keyword,
-        category: settings.category,
-        tone: settings.tone,
-        count: topics.length,
-        date: new Date().toLocaleString(),
-        topics: topics.map((topic) => ({ ...topic }))
-    };
-
-    history.unshift(historyEntry);
-
-    // Keep the latest 30 generations
-    history = history.slice(0, 30);
-
-    saveStorage("topicHistory", history);
-
-    displayHistory();
-
-}
-
-
-// Display generation history
+// Display history
 
 function displayHistory() {
 
-    if (history.length === 0) {
+    const groups = groupHistory();
 
-        historyContainer.innerHTML = `
+    if (groups.length === 0) {
+
+        $("historyContainer").innerHTML = `
+
             <div class="empty-state">
-
-                <div class="empty-state-icon">◷</div>
 
                 <h3>No history available</h3>
 
-                <p>
-                    Your generated topics will appear here.
-                </p>
+                <p>Generated topics will appear here.</p>
 
             </div>
+
         `;
 
         return;
 
     }
 
-    historyContainer.innerHTML = history
-        .map((entry) => {
+    $("historyContainer").innerHTML = groups
 
-            return `
-                <div class="history-item">
+        .map((entry) => `
 
-                    <h3>
-                        ${escapeHTML(entry.keyword)}
-                    </h3>
+            <div class="history-item">
 
-                    <p class="history-meta">
-                        ${escapeHTML(entry.category)}
-                        ·
-                        ${escapeHTML(entry.tone)}
-                        ·
-                        ${escapeHTML(entry.count)} topics
-                        ·
-                        ${escapeHTML(entry.date)}
-                    </p>
+                <h3>
 
-                    <div class="history-actions">
+                    ${escapeHTML(entry.keyword)}
 
-                        <button
-                            class="btn btn-primary small-btn"
-                            data-action="view-history"
-                            data-id="${escapeHTML(entry.id)}"
-                            type="button"
-                        >
-                            View Topics
-                        </button>
+                </h3>
 
-                        <button
-                            class="btn btn-outline small-btn"
-                            data-action="delete-history"
-                            data-id="${escapeHTML(entry.id)}"
-                            type="button"
-                        >
-                            Delete
-                        </button>
+                <p class="history-meta">
 
-                    </div>
+                    ${escapeHTML(entry.category)} ·
+
+                    ${escapeHTML(entry.tone)} ·
+
+                    ${entry.topics.length} topics ·
+
+                    ${escapeHTML(
+                        new Date(entry.date).toLocaleString()
+                    )}
+
+                </p>
+
+                <div class="history-actions">
+
+                    <button
+
+                        class="btn btn-primary small-btn"
+
+                        data-action="view-history"
+
+                        data-id="${escapeHTML(entry.id)}">
+
+                        View Topics
+
+                    </button>
+
+                    <button
+
+                        class="btn btn-outline small-btn"
+
+                        data-action="delete-history"
+
+                        data-id="${escapeHTML(entry.id)}">
+
+                        Delete
+
+                    </button>
 
                 </div>
-            `;
 
-        })
-        .join("");
+            </div>
+
+        `).join("");
 
 }
 
 
-// Open a previous generation
+// View history
 
 function viewHistory(id) {
 
-    const entry = history.find((item) => {
+    const entry = groupHistory().find(
 
-        return item.id === id;
+        (item) => item.id === id
 
-    });
-
-    if (!entry) {
-        return;
-    }
-
-    currentTopics = entry.topics.map(
-        (topic) => ({ ...topic })
     );
 
+    if (!entry) return;
+
+    currentTopics = entry.topics;
+
     currentSettings = {
+
         keyword: entry.keyword,
+
         category: entry.category,
+
         tone: entry.tone,
-        count: Number(entry.count)
+
+        count: [3, 5, 10].includes(entry.topics.length)
+            ? entry.topics.length
+            : 5
+
     };
 
-    keywordInput.value = entry.keyword;
-    categoryInput.value = entry.category;
-    toneInput.value = entry.tone;
-    countInput.value = String(entry.count);
+    $("keyword").value = entry.keyword;
 
-    displayTopics(currentTopics);
+    $("category").value = entry.category;
 
-    resultInfo.textContent =
-        `Previous ideas for "${entry.keyword}".`;
+    $("tone").value = entry.tone;
 
-    resultsSection.classList.remove("hidden");
-    regenerateBtn.classList.remove("hidden");
+    $("count").value = currentSettings.count;
 
-    hideError();
+    displayTopics();
+
+    $("resultsSection").classList.remove("hidden");
+
+    $("regenerateBtn").classList.remove("hidden");
+
+    $("resultInfo").textContent =
+
+        `Previous topics for ${entry.keyword}`;
 
     showPage("generator");
 
-    resultsSection.scrollIntoView({
-        behavior: "smooth"
-    });
-
 }
 
 
-// Delete a history entry
+// Delete history
 
-function deleteHistory(id) {
+async function deleteHistory(id) {
 
-    history = history.filter((entry) => {
+    try {
 
-        return entry.id !== id;
+        await api(
 
-    });
+            `/api/history/${encodeURIComponent(id)}`,
 
-    saveStorage("topicHistory", history);
+            "DELETE"
 
-    displayHistory();
+        );
 
-    showToast("History entry deleted.");
+        await refreshCloud();
 
-}
+        showToast("History entry removed.");
 
+    } catch (error) {
 
-// Clear all history
+        showToast(error.message);
 
-function clearHistory() {
-
-    if (history.length === 0) {
-        return;
     }
 
-    const confirmed = confirm(
-        "Are you sure you want to clear all history?"
-    );
+}
 
-    if (!confirmed) {
+
+// Clear history
+
+async function clearHistory() {
+
+    if (!confirm("Clear all generation history?")) {
+
         return;
+
     }
 
-    history = [];
+    try {
 
-    saveStorage("topicHistory", history);
+        await api("/api/history", "DELETE");
 
-    displayHistory();
+        await refreshCloud();
 
-    showToast("Generation history cleared.");
+        showToast("History cleared.");
+
+    } catch (error) {
+
+        showToast(error.message);
+
+    }
 
 }
 
 
-// Download topics as TXT
+// Download topics
 
 function downloadTopics() {
 
-    if (currentTopics.length === 0) {
+    if (!currentTopics.length) {
 
-        showToast("Generate topics before downloading.");
+        showToast("Generate topics first.");
+
         return;
 
     }
 
-    const lines = [
-        "TOPICGENERATOR AI",
-        "Generated Blog Topic Ideas",
-        "================================",
-        ""
-    ];
+    const content = currentTopics.map(
 
-    currentTopics.forEach((topic, index) => {
+        (topic, index) =>
 
-        lines.push(
-            `${index + 1}. ${topic.title}`
-        );
+            `${index + 1}. ${topic.title}\n\n` +
 
-        lines.push("");
+            `${topic.description}\n\n` +
 
-        lines.push(topic.description);
+            `SEO Keywords: ${topic.keywords.join(", ")}\n`
 
-        lines.push("");
-
-        lines.push(
-            `SEO Keywords: ${topic.keywords.join(", ")}`
-        );
-
-        lines.push("");
-        lines.push("--------------------------------");
-        lines.push("");
-
-    });
-
-    const fileContent = lines.join("\n");
+    ).join("\n------------------------\n");
 
     const blob = new Blob(
-        [fileContent],
+
+        [content],
+
         { type: "text/plain;charset=utf-8" }
+
     );
 
     const url = URL.createObjectURL(blob);
@@ -837,154 +796,132 @@ function downloadTopics() {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = "TopicGenerator-AI-Topics.txt";
 
-    document.body.appendChild(link);
+    link.download = "TopicGenerator-Topics.txt";
 
     link.click();
 
-    link.remove();
-
     URL.revokeObjectURL(url);
 
-    showToast("Topics downloaded successfully!");
+    showToast("Topics downloaded!");
 
 }
 
 
-// Switch between pages
+// Page navigation
 
 function showPage(pageName) {
 
     document.querySelectorAll(".page").forEach(
-        (page) => {
 
-            page.classList.remove("active-page");
+        (page) => page.classList.remove("active-page")
 
-        }
     );
 
     document.querySelectorAll(".nav-item").forEach(
-        (button) => {
 
-            button.classList.remove("active");
+        (button) => button.classList.remove("active")
 
-        }
     );
 
-    const selectedPage = document.getElementById(
-        pageName + "Page"
-    );
+    $(pageName + "Page").classList.add("active-page");
 
-    if (selectedPage) {
-        selectedPage.classList.add("active-page");
-    }
+    document.querySelector(
 
-    const selectedButton = document.querySelector(
         `[data-page="${pageName}"]`
-    );
 
-    if (selectedButton) {
-        selectedButton.classList.add("active");
-    }
+    ).classList.add("active");
 
-    if (pageName === "favorites") {
-        displayFavorites();
-    }
-
-    if (pageName === "history") {
-        displayHistory();
-    }
-
-    window.scrollTo({
-        top: 0,
-        behavior: "smooth"
-    });
+    window.scrollTo(0, 0);
 
 }
 
 
-// Handle topic card buttons
+// Topic card events
 
 function handleTopicAction(event) {
 
     const button = event.target.closest(
+
         "button[data-action]"
+
     );
 
-    if (!button) {
-        return;
-    }
+    if (!button) return;
 
-    const action = button.dataset.action;
-    const id = button.dataset.id;
+    const topic = findTopic(button.dataset.id);
 
-    const topic = findTopic(id);
+    if (!topic) return;
 
-    if (!topic) {
-        return;
-    }
+    if (button.dataset.action === "favorite") {
 
-    if (action === "copy") {
-        copyTopic(topic);
-    }
-
-    if (action === "favorite") {
         toggleFavorite(topic);
+
+    }
+
+    if (button.dataset.action === "copy") {
+
+        copyTopic(topic);
+
     }
 
 }
 
 
-// ==============================
-// EVENT LISTENERS
-// ==============================
+// Form submission
 
-// Generate topics
-
-topicForm.addEventListener("submit", (event) => {
+$("topicForm").addEventListener("submit", (event) => {
 
     event.preventDefault();
 
-    generateTopics(false);
+    generateTopics();
 
 });
 
 
-// Regenerate topics
+// Regenerate button
 
-regenerateBtn.addEventListener("click", () => {
+$("regenerateBtn").addEventListener("click", () => {
 
     generateTopics(true);
 
 });
 
 
-// Download topics
+// Download button
 
-downloadBtn.addEventListener("click", () => {
+$("downloadBtn").addEventListener(
 
-    downloadTopics();
-
-});
-
-
-// Topic card actions
-
-topicsContainer.addEventListener(
     "click",
-    handleTopicAction
+
+    downloadTopics
+
 );
 
-favoritesContainer.addEventListener(
+
+// Favorite and topic buttons
+
+$("topicsContainer").addEventListener(
+
     "click",
+
     handleTopicAction
+
+);
+
+$("favoritesContainer").addEventListener(
+
+    "click",
+
+    handleTopicAction
+
 );
 
 
 // Sidebar navigation
 
 document.querySelectorAll(".nav-item").forEach(
+
     (button) => {
 
         button.addEventListener("click", () => {
@@ -994,56 +931,56 @@ document.querySelectorAll(".nav-item").forEach(
         });
 
     }
+
 );
 
 
-// History actions
+// History buttons
 
-historyContainer.addEventListener("click", (event) => {
+$("historyContainer").addEventListener("click", (event) => {
 
     const button = event.target.closest(
+
         "button[data-action]"
+
     );
 
-    if (!button) {
-        return;
-    }
+    if (!button) return;
 
-    const action = button.dataset.action;
     const id = button.dataset.id;
 
-    if (action === "view-history") {
+    if (button.dataset.action === "view-history") {
+
         viewHistory(id);
+
     }
 
-    if (action === "delete-history") {
+    if (button.dataset.action === "delete-history") {
+
         deleteHistory(id);
+
     }
 
 });
 
 
-// Clear history
+// Clear history button
 
-document.getElementById(
-    "clearHistoryBtn"
-).addEventListener("click", clearHistory);
+$("clearHistoryBtn").addEventListener(
+
+    "click",
+
+    clearHistory
+
+);
 
 
-// ==============================
-// INITIALIZE APPLICATION
-// ==============================
+// Initialize application
 
-function initializeApp() {
+displayFavorites();
 
-    updateFavoriteCount();
+displayHistory();
 
-    displayFavorites();
+showPage("generator");
 
-    displayHistory();
-
-    showPage("generator");
-
-}
-
-initializeApp();
+connectGuest();

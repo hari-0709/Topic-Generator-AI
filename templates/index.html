@@ -1,21 +1,18 @@
-
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
+
     <meta charset="UTF-8">
 
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
 
-    <title>TopicGenerator AI | Creative Blog Ideas</title>
+    <title>TopicGenerator AI</title>
 
-    <link
-        rel="stylesheet"
-        href="{{ url_for('static', filename='css/style.css') }}"
-    >
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+
 </head>
 
 <body>
@@ -23,6 +20,7 @@
     <div class="app-layout">
 
         <!-- Sidebar -->
+
         <aside class="sidebar">
 
             <div class="logo">
@@ -34,80 +32,90 @@
 
             <nav class="navigation">
 
-                <button
-                    class="nav-item active"
-                    data-page="generator"
-                    type="button"
-                >
-                    <span>✦</span>
-                    AI Generator
+                <button class="nav-item active"
+                        data-page="generator">
+                    ✦ Topic Generator
                 </button>
 
-                <button
-                    class="nav-item"
-                    data-page="favorites"
-                    type="button"
-                >
-                    <span>♡</span>
-                    Saved Ideas
-                    <span id="favoriteCount" class="nav-count">0</span>
+                <button class="nav-item"
+                        data-page="favorites">
+
+                    ♡ Saved Ideas
+
+                    <span id="favoriteCount"
+                          class="nav-count">0</span>
+
                 </button>
 
-                <button
-                    class="nav-item"
-                    data-page="history"
-                    type="button"
-                >
-                    <span>◷</span>
-                    History
+                <button class="nav-item"
+                        data-page="history">
+                    ◷ History
                 </button>
 
             </nav>
 
             <div class="sidebar-bottom">
+
                 <div class="sidebar-info">
+
                     <span>✧</span>
+
                     <p>
-                        Powered by
-                        <strong>Google Gemini AI</strong>
+                        Database
+                        <strong>Supabase</strong>
                     </p>
+
                 </div>
+
             </div>
 
         </aside>
 
+
         <!-- Main Content -->
+
         <main class="main-content">
 
             <header class="topbar">
 
                 <div>
-                    <p class="eyebrow">YOUR CREATIVE WORKSPACE</p>
+
+                    <p class="eyebrow">
+                        YOUR CREATIVE WORKSPACE
+                    </p>
+
                     <h1>TopicGenerator AI</h1>
+
                     <p class="subtitle">
                         Turn your ideas into inspiring blog topics.
                     </p>
+
                 </div>
 
                 <div class="topbar-badge">
+
                     <span class="status-dot"></span>
-                    AI Powered
+
+                    <span id="connectionStatus">
+                        Connecting...
+                    </span>
+
                 </div>
 
             </header>
 
+
             <!-- Generator Page -->
-            <section
-                id="generatorPage"
-                class="page active-page"
-            >
+
+            <section id="generatorPage"
+                     class="page active-page">
 
                 <div class="hero-card">
 
                     <div class="hero-content">
 
                         <span class="hero-tag">
-                            ✨ AI CONTENT ASSISTANT
+                            ✨ CONTENT ASSISTANT
                         </span>
 
                         <h2>
@@ -116,8 +124,8 @@
                         </h2>
 
                         <p>
-                            Generate creative titles, descriptions,
-                            and SEO keywords in seconds.
+                            Generate creative titles,
+                            descriptions and SEO keywords.
                         </p>
 
                     </div>
@@ -126,16 +134,23 @@
 
                 </div>
 
+
                 <!-- Generator Form -->
+
                 <section class="panel">
 
                     <div class="section-heading">
+
                         <div>
+
                             <h2>Generate Blog Topics</h2>
+
                             <p>
-                                Customize your ideas using the options below.
+                                Customize your blog ideas.
                             </p>
+
                         </div>
+
                     </div>
 
                     <form id="topicForm">
@@ -146,14 +161,11 @@
                                 Blog Keyword or Topic
                             </label>
 
-                            <input
-                                type="text"
-                                id="keyword"
-                                name="keyword"
-                                maxlength="120"
-                                placeholder="Example: Artificial Intelligence"
-                                required
-                            >
+                            <input type="text"
+                                   id="keyword"
+                                   maxlength="120"
+                                   placeholder="Example: Artificial Intelligence"
+                                   required>
 
                         </div>
 
@@ -165,17 +177,19 @@
                                     Category
                                 </label>
 
-                                <select id="category" name="category">
-                                    <option value="Technology">Technology</option>
-                                    <option value="Education">Education</option>
-                                    <option value="Business">Business</option>
-                                    <option value="Health & Wellness">Health & Wellness</option>
-                                    <option value="Travel">Travel</option>
-                                    <option value="Food">Food</option>
-                                    <option value="Lifestyle">Lifestyle</option>
-                                    <option value="Science">Science</option>
-                                    <option value="Gaming">Gaming</option>
-                                    <option value="Environment">Environment</option>
+                                <select id="category">
+
+                                    <option>Technology</option>
+                                    <option>Education</option>
+                                    <option>Business</option>
+                                    <option>Health &amp; Wellness</option>
+                                    <option>Travel</option>
+                                    <option>Food</option>
+                                    <option>Lifestyle</option>
+                                    <option>Science</option>
+                                    <option>Gaming</option>
+                                    <option>Environment</option>
+
                                 </select>
 
                             </div>
@@ -186,12 +200,14 @@
                                     Writing Tone
                                 </label>
 
-                                <select id="tone" name="tone">
-                                    <option value="Creative">Creative</option>
-                                    <option value="Professional">Professional</option>
-                                    <option value="Casual">Casual</option>
-                                    <option value="Informative">Informative</option>
-                                    <option value="Inspirational">Inspirational</option>
+                                <select id="tone">
+
+                                    <option>Creative</option>
+                                    <option>Professional</option>
+                                    <option>Casual</option>
+                                    <option>Informative</option>
+                                    <option>Inspirational</option>
+
                                 </select>
 
                             </div>
@@ -202,10 +218,20 @@
                                     Number of Topics
                                 </label>
 
-                                <select id="count" name="count">
-                                    <option value="3">3 Topics</option>
-                                    <option value="5" selected>5 Topics</option>
-                                    <option value="10">10 Topics</option>
+                                <select id="count">
+
+                                    <option value="3">
+                                        3 Topics
+                                    </option>
+
+                                    <option value="5" selected>
+                                        5 Topics
+                                    </option>
+
+                                    <option value="10">
+                                        10 Topics
+                                    </option>
+
                                 </select>
 
                             </div>
@@ -214,20 +240,21 @@
 
                         <div class="form-actions">
 
-                            <button
-                                type="submit"
-                                id="generateBtn"
-                                class="btn btn-primary"
-                            >
+                            <button type="submit"
+                                    id="generateBtn"
+                                    class="btn btn-primary"
+                                    disabled>
+
                                 ✨ Generate Topics
+
                             </button>
 
-                            <button
-                                type="button"
-                                id="regenerateBtn"
-                                class="btn btn-secondary hidden"
-                            >
+                            <button type="button"
+                                    id="regenerateBtn"
+                                    class="btn btn-secondary hidden">
+
                                 ↻ Regenerate Topics
+
                             </button>
 
                         </div>
@@ -236,104 +263,108 @@
 
                 </section>
 
+
                 <!-- Loading -->
-                <div
-                    id="loadingBox"
-                    class="loading-box hidden"
-                    role="status"
-                >
+
+                <div id="loadingBox"
+                     class="loading-box hidden">
 
                     <div class="spinner"></div>
 
                     <h3>Generating creative ideas...</h3>
 
-                    <p>
-                        Gemini AI is preparing your blog topics.
-                    </p>
+                    <p>Please wait.</p>
 
                 </div>
 
+
                 <!-- Error -->
-                <div
-                    id="errorBox"
-                    class="error-box hidden"
-                    role="alert"
-                ></div>
+
+                <div id="errorBox"
+                     class="error-box hidden"
+                     role="alert">
+                </div>
+
 
                 <!-- Results -->
-                <section
-                    id="resultsSection"
-                    class="results-section hidden"
-                >
+
+                <section id="resultsSection"
+                         class="results-section hidden">
 
                     <div class="section-heading results-heading">
 
                         <div>
+
                             <h2>Generated Blog Ideas</h2>
 
-                            <p id="resultInfo">
-                                Your AI-generated topics are ready.
-                            </p>
+                            <p id="resultInfo"></p>
+
                         </div>
 
-                        <button
-                            id="downloadBtn"
-                            class="btn btn-outline"
-                            type="button"
-                        >
+                        <button id="downloadBtn"
+                                class="btn btn-outline">
+
                             ↓ Download All
+
                         </button>
 
                     </div>
 
-                    <div
-                        id="topicsContainer"
-                        class="topics-grid"
-                    ></div>
+                    <div id="topicsContainer"
+                         class="topics-grid">
+                    </div>
 
                 </section>
 
             </section>
 
+
             <!-- Favorites Page -->
-            <section
-                id="favoritesPage"
-                class="page"
-            >
+
+            <section id="favoritesPage"
+                     class="page">
 
                 <div class="section-heading">
+
                     <div>
+
                         <h2>♡ Saved Ideas</h2>
-                        <p>Your favorite blog topics in one place.</p>
+
+                        <p>Your favorite blog topics.</p>
+
                     </div>
+
                 </div>
 
-                <div
-                    id="favoritesContainer"
-                    class="topics-grid"
-                ></div>
+                <div id="favoritesContainer"
+                     class="topics-grid">
+                </div>
 
             </section>
 
+
             <!-- History Page -->
-            <section
-                id="historyPage"
-                class="page"
-            >
+
+            <section id="historyPage"
+                     class="page">
 
                 <div class="section-heading">
 
                     <div>
+
                         <h2>◷ Generation History</h2>
-                        <p>Explore your previous AI-generated ideas.</p>
+
+                        <p>
+                            Explore previously generated topics.
+                        </p>
+
                     </div>
 
-                    <button
-                        id="clearHistoryBtn"
-                        class="btn btn-outline"
-                        type="button"
-                    >
+                    <button id="clearHistoryBtn"
+                            class="btn btn-outline">
+
                         Clear History
+
                     </button>
 
                 </div>
@@ -342,26 +373,31 @@
 
             </section>
 
+
+            <!-- Footer -->
+
             <footer class="footer">
-                TopicGenerator AI · Powered by Google Gemini
+
+                TopicGenerator AI · Connected to Supabase
+
             </footer>
 
         </main>
 
     </div>
 
-    <!-- Notification -->
-    <div
-        id="toast"
-        class="toast"
-        role="status"
-        aria-live="polite"
-    ></div>
 
-    <script
-        src="{{ url_for('static', filename='js/script.js') }}"
-        defer
-    ></script>
+    <!-- Notification -->
+
+    <div id="toast"
+         class="toast"
+         role="status">
+    </div>
+
+
+    <script src="{{ url_for('static', filename='js/script.js') }}"
+            defer>
+    </script>
 
 </body>
 

@@ -1,235 +1,558 @@
-
 import os
-import json
+import uuid
+import requests
 
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
+from supabase import create_client
+from ai_generator import generate_topics
 
-# Load API key from .env file
-load_dotenv()
+load_dotenv(override=True)
 
-# Create Flask application
 app = Flask(__name__)
 
-# Available blog categories
-CATEGORIES = [
-    "Technology",
-    "Education",
-    "Business",
-    "Health & Wellness",
-    "Travel",
-    "Food",
-    "Lifestyle",
-    "Science",
-    "Gaming",
-    "Environment"
-]
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
 
-# Available writing tones
-TONES = [
-    "Professional",
-    "Creative",
-    "Casual",
-    "Informative",
-    "Inspirational"
-]
+
+# Supabase connection
+
+def get_supabase(token=None):
+
+    client = create_client(
+        SUPABASE_URL,
+        SUPABASE_KEY
+    )
+
+    if token:
+        client.postgrest.auth(token)
+
+    return client
+
+
+# Guest authentication
+
+def get_user():
+
+    token = request.headers.get("Authorization", "")
+    token = token.removeprefix("Bearer ").strip()
+
+    if not token:
+        raise ValueError("Guest session missing")
+
+    client = get_supabase(token)
+
+    user = client.auth.get_user(token).user
+
+    if user is None:
+        raise ValueError("Invalid guest session")
+
+    return client, str(user.id)
 
 
 # Home page
+
 @app.route("/")
 def home():
+
     return render_template("index.html")
 
 
-# Generate AI blog topics
-@app.route("/api/generate", methods=["POST"])
-def generate_topics():
+# Automatic guest authentication
 
-    # Get user input from JavaScript
-    data = request.get_json(silent=True) or {}
-
-    keyword = str(data.get("keyword", "")).strip()
-    category = data.get("category", "Technology")
-    tone = data.get("tone", "Creative")
-    count = data.get("count", 5)
-
-    # Validate keyword
-    if not keyword or len(keyword) > 120:
-        return jsonify({
-            "error": "Enter a keyword between 1 and 120 characters."
-        }), 400
-
-    # Validate options
-    if (
-        category not in CATEGORIES
-        or tone not in TONES
-        or type(count) is not int
-        or count not in [3, 5, 10]
-    ):
-        return jsonify({
-            "error": "Please select valid options."
-        }), 400
-
-    # Read Gemini API key
-    api_key = os.getenv("GEMINI_API_KEY")
-
-    if not api_key:
-        return jsonify({
-            "error": "Gemini API key is missing from .env"
-        }), 503
-
-    # Read selected Gemini model
-    model_name = os.getenv(
-        "GEMINI_MODEL",
-        "gemini-3.5-flash-lite"
-    )
-
-    # Prepare AI prompt
-    prompt = f"""
-    You are a professional blog topic generator.
-
-    Generate exactly {count} unique blog topic ideas.
-
-    User requirements:
-
-    Keyword: {keyword}
-    Category: {category}
-    Writing Tone: {tone}
-
-    For each topic, provide:
-
-    1. A creative blog title
-    2. A short description
-    3. Three to five SEO keywords
-
-    Avoid duplicate topics.
-
-    Return a JSON object with this structure:
-
-    {{
-        "topics": [
-            {{
-                "title": "Blog title",
-                "description": "Short description",
-                "keywords": [
-                    "keyword one",
-                    "keyword two",
-                    "keyword three"
-                ]
-            }}
-        ]
-    }}
-    """
+@app.post("/api/guest")
+def guest():
 
     try:
 
-        # Connect to Google Gemini
-        with genai.Client(api_key=api_key) as client:
+        client = get_supabase()
 
-            # Generate content
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.8,
-                    response_mime_type="application/json"
-                )
+        data = request.get_json(silent=True) or {}
+
+        refresh_token = data.get("refresh_token")
+
+        if refresh_token:
+
+            result = client.auth.refresh_session(
+                refresh_token
             )
 
-        # Check AI response
-        if not response.text:
-            raise ValueError("Empty response from Gemini")
+        else:
 
-        # Convert JSON text into Python dictionary
-        result = json.loads(response.text)
+            result = client.auth.sign_in_anonymously()
 
-        topics = result.get("topics", [])
+        return jsonify({
 
-        if not isinstance(topics, list):
-            raise ValueError("Invalid topics format")
+            "token": result.session.access_token,
 
-        cleaned_topics = []
+            "refresh_token": result.session.refresh_token
 
-        # Validate generated topics
-        for topic in topics[:count]:
+        })
+
+    except Exception:
+
+        app.logger.exception("Guest connection failed")
+
+        return jsonify({
+
+            "error": "Unable to connect guest session."
+
+        }), 401
+
+
+# Check AI connection
+
+@app.get("/api/ai-status")
+def ai_status():
+
+    try:
+
+        response = requests.get(
+            "http://127.0.0.1:11434/api/tags",
+            timeout=10
+        )
+
+        response.raise_for_status()
+
+        models = response.json().get("models", [])
+
+        available = any(
+            model.get("name") == "qwen2.5:1.5b"
+            for model in models
+        )
+
+        return jsonify({
+
+            "connected": available,
+
+            "provider": "Ollama",
+
+            "model": "qwen2.5:1.5b"
+
+        }), 200 if available else 503
+
+    except Exception:
+
+        return jsonify({
+
+            "connected": False,
+
+            "error": "Ollama is not running."
+
+        }), 503
+
+
+# Generate topics using actual AI
+
+@app.post("/api/generate")
+def generate():
+
+    try:
+
+        client, user_id = get_user()
+
+    except Exception:
+
+        app.logger.exception("Authentication failed")
+
+        return jsonify({
+
+            "error": "Guest session expired. Refresh the page."
+
+        }), 401
+
+    data = request.get_json(silent=True) or {}
+
+    keyword = str(data.get("keyword", "")).strip()
+
+    category = str(data.get("category", "Technology"))
+
+    tone = str(data.get("tone", "Creative"))
+
+    count = data.get("count", 5)
+
+
+    # Validate inputs
+
+    if not keyword or len(keyword) > 120:
+
+        return jsonify({
+
+            "error": "Enter a valid keyword."
+
+        }), 400
+
+    if type(count) is not int or count not in [3, 5, 10]:
+
+        return jsonify({
+
+            "error": "Invalid topic count."
+
+        }), 400
+
+
+    # Generate topics using Qwen AI
+
+    try:
+
+        print("Generating topics using Qwen AI...")
+
+        ai_topics = generate_topics(
+            keyword,
+            category,
+            tone,
+            count
+        )
+
+        if not isinstance(ai_topics, list) or not ai_topics:
+
+            raise ValueError("AI returned no topics.")
+
+        generation_id = str(uuid.uuid4())
+
+        records = []
+
+        seen_titles = set()
+
+        for topic in ai_topics:
 
             if not isinstance(topic, dict):
                 continue
 
-            title = str(
-                topic.get("title", "")
-            ).strip()
+            title = topic.get("title", "")
 
-            description = str(
-                topic.get("description", "")
-            ).strip()
+            description = topic.get("description", "")
 
             keywords = topic.get("keywords", [])
 
-            if not title:
+            if not isinstance(title, str):
                 continue
 
-            if not isinstance(keywords, list):
-                keywords = []
+            if not isinstance(description, str):
+                continue
 
-            cleaned_topics.append({
-                "title": title[:120],
-                "description": description[:500],
-                "keywords": [
-                    str(word)[:60]
-                    for word in keywords[:5]
-                ]
+            title = title.strip()
+            description = description.strip()
+
+            if not title or not description:
+                continue
+
+            if title.lower() in seen_titles:
+                continue
+
+            seen_titles.add(title.lower())
+
+            if not isinstance(keywords, list):
+
+                keywords = [str(keywords)]
+
+            keywords = [
+                item.strip()
+                for item in keywords
+                if isinstance(item, str) and item.strip()
+            ]
+
+            records.append({
+
+                "user_id": user_id,
+
+                "generation_id": generation_id,
+
+                "keyword": keyword,
+
+                "category": category,
+
+                "tone": tone,
+
+                "title": title,
+
+                "description": description,
+
+                "keywords": keywords,
+
+                "is_favorite": False,
+
+                "history_hidden": False
+
             })
 
-        # Check generated results
-        if not cleaned_topics:
-            raise ValueError("No valid topics generated")
+            if len(records) == count:
+                break
 
-        # Send topics to JavaScript
+        if not records:
+
+            raise ValueError("No valid topics generated.")
+
+        print("AI topics generated successfully!")
+
+    except requests.exceptions.ConnectionError:
+
         return jsonify({
-            "topics": cleaned_topics
+
+            "error": "Ollama is not running. Start Ollama."
+
+        }), 503
+
+    except requests.exceptions.Timeout:
+
+        return jsonify({
+
+            "error": "AI generation timed out. Try fewer topics."
+
+        }), 504
+
+    except Exception:
+
+        app.logger.exception("AI generation failed")
+
+        return jsonify({
+
+            "error": "AI generation failed. Check VS Code terminal."
+
+        }), 500
+
+
+    # Save AI-generated topics to Supabase
+
+    try:
+
+        response = client.table("topics").insert(
+            records
+        ).execute()
+
+        print("Topics saved to Supabase successfully!")
+
+        return jsonify({
+
+            "topics": response.data,
+
+            "model": "qwen2.5:1.5b",
+
+            "provider": "Ollama",
+
+            "generated_count": len(response.data)
+
         })
 
-    except Exception as error:
+    except Exception:
 
-        # Log error in terminal
-        app.logger.exception(
-            "Gemini topic generation failed"
-        )
-
-        error_code = getattr(error, "code", None)
-
-        if error_code == 429:
-            message = (
-                "API request limit reached. "
-                "Please try again later."
-            )
-
-        elif error_code == 503:
-            message = (
-                "Gemini is experiencing high demand. "
-                "Please try again later."
-            )
-
-        elif error_code == 404:
-            message = (
-                "Selected Gemini model is unavailable. "
-                "Check your .env file."
-            )
-
-        else:
-            message = (
-                "Unable to generate topics. "
-                "Check the VS Code terminal."
-            )
+        app.logger.exception("Database save failed")
 
         return jsonify({
-            "error": message
-        }), 502
+
+            "error": "AI generated topics, but database save failed."
+
+        }), 500
 
 
-# Run Flask server
+# Get generation history
+
+@app.get("/api/history")
+def history():
+
+    try:
+
+        client, user_id = get_user()
+
+        response = client.table("topics").select(
+            "*"
+        ).eq(
+            "user_id", user_id
+        ).eq(
+            "history_hidden", False
+        ).order(
+            "created_at", desc=True
+        ).execute()
+
+        return jsonify({
+
+            "topics": response.data
+
+        })
+
+    except Exception:
+
+        app.logger.exception("History loading failed")
+
+        return jsonify({
+
+            "error": "Unable to load history."
+
+        }), 500
+
+
+# Get favorite topics
+
+@app.get("/api/favorites")
+def favorites():
+
+    try:
+
+        client, user_id = get_user()
+
+        response = client.table("topics").select(
+            "*"
+        ).eq(
+            "user_id", user_id
+        ).eq(
+            "is_favorite", True
+        ).order(
+            "created_at", desc=True
+        ).execute()
+
+        return jsonify({
+
+            "topics": response.data
+
+        })
+
+    except Exception:
+
+        app.logger.exception("Favorites loading failed")
+
+        return jsonify({
+
+            "error": "Unable to load favorites."
+
+        }), 500
+
+
+# Update favorite status
+
+@app.post("/api/favorite")
+def favorite():
+
+    try:
+
+        client, user_id = get_user()
+
+        data = request.get_json(silent=True) or {}
+
+        topic_id = str(uuid.UUID(str(data.get("id"))))
+
+        status = data.get("status")
+
+        if type(status) is not bool:
+
+            return jsonify({
+
+                "error": "Invalid status"
+
+            }), 400
+
+        client.table("topics").update({
+
+            "is_favorite": status
+
+        }).eq(
+
+            "id", topic_id
+
+        ).eq(
+
+            "user_id", user_id
+
+        ).execute()
+
+        return jsonify({
+
+            "success": True
+
+        })
+
+    except Exception:
+
+        app.logger.exception("Favorite update failed")
+
+        return jsonify({
+
+            "error": "Unable to update favorite."
+
+        }), 500
+
+
+# Delete individual history entry
+
+@app.delete("/api/history/<generation_id>")
+def delete_history(generation_id):
+
+    try:
+
+        client, user_id = get_user()
+
+        client.table("topics").update({
+
+            "history_hidden": True
+
+        }).eq(
+
+            "generation_id", generation_id
+
+        ).eq(
+
+            "user_id", user_id
+
+        ).execute()
+
+        return jsonify({
+
+            "success": True
+
+        })
+
+    except Exception:
+
+        app.logger.exception("History deletion failed")
+
+        return jsonify({
+
+            "error": "Unable to delete history."
+
+        }), 500
+
+
+# Clear generation history
+
+@app.delete("/api/history")
+def clear_history():
+
+    try:
+
+        client, user_id = get_user()
+
+        client.table("topics").update({
+
+            "history_hidden": True
+
+        }).eq(
+
+            "user_id", user_id
+
+        ).execute()
+
+        return jsonify({
+
+            "success": True
+
+        })
+
+    except Exception:
+
+        app.logger.exception("History clearing failed")
+
+        return jsonify({
+
+            "error": "Unable to clear history."
+
+        }), 500
+
+
+# Run application
+
 if __name__ == "__main__":
-    app.run(debug=True)
+
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=False
+    )
